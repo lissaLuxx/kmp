@@ -186,7 +186,8 @@ vector<PlacedWord> layout_cloud(const vector<HashEntry> &ranked, ull top, double
 		double t = (lmax > lmin) ? (log((double) ranked[i].value) - lmin) / (lmax - lmin) : 1.0;
 		double size = min_size + (max_size - min_size) * t;
 
-		double w = utf8_length(ranked[i].key) * size * 0.6;
+		// Largura estimada: caracteres x fonte x 0,65 (média folgada de uma fonte sem serifa).
+		double w = utf8_length(ranked[i].key) * size * 0.65;
 		double h = size * 1.1;
 
 		// Espiral de Arquimedes: r = a * theta (achatada na vertical para caber no retângulo).

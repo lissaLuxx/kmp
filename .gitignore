@@ -1,0 +1,10 @@
+# Executável gerado pelo make
+output
+output.exe
+
+# Arquivos auxiliares do LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz

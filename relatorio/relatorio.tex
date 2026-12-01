@@ -1,0 +1,476 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{hyperref}
+
+\hypersetup{colorlinks=true, linkcolor=black, urlcolor=blue, citecolor=black}
+
+\lstset{
+	basicstyle=\ttfamily\small,
+	columns=fullflexible,
+	keepspaces=true,
+	breaklines=true,
+	frame=single,
+	tabsize=4,
+	literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+	         {ã}{{\~a}}1 {õ}{{\~o}}1 {ç}{{\c{c}}}1 {ê}{{\^e}}1 {â}{{\^a}}1
+	         {←}{{$\leftarrow$}}1
+}
+
+% Nomes conforme a capa da apresentação: conferir antes de entregar.
+\title{Projeto 2 -- Busca e Ordenação em Textos}
+\author{Gustavo Rodrigues \and Elise Câmara\\[4pt]
+	\small Busca e Ordenação -- Prof. Tadeu Zubaran}
+\date{Dezembro de 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Este relatório descreve as tarefas que escolhemos do enunciado do Projeto~2 e
+como as implementamos em C++: a busca de padrões com o algoritmo de
+Knuth-Morris-Pratt (tarefa~1, obrigatória), o uso de coringas no padrão
+(tarefa~2), a busca de várias palavras em paralelo com Aho-Corasick e a
+comparação de desempenho com a busca ingênua e o KMP (tarefa~3), e uma nuvem
+das palavras mais frequentes de um conjunto de textos (tarefa~9). Todas as
+estruturas de busca e ordenação usadas (KMP, Aho-Corasick, tabela hash e merge
+sort) foram escritas por nós, sem usar as implementações prontas da linguagem.
+\end{abstract}
+
+\section{Introdução}
+
+O enunciado propõe dez desafios de busca e ordenação em textos, dos quais o
+primeiro (KMP) é obrigatório. Escolhemos as tarefas 1, 2, 3 e 9, porque elas
+formam dois blocos coerentes:
+
+\begin{itemize}
+	\item \textbf{Busca em texto} (tarefas 1, 2 e 3): do KMP, que procura uma
+	palavra lendo o texto uma única vez, ao Aho-Corasick, que generaliza a mesma
+	ideia para várias palavras ao mesmo tempo.
+	\item \textbf{Palavras que mais aparecem} (tarefa 9): contar palavras exige
+	uma estrutura de \emph{busca} (tabela hash) e ordená-las por frequência
+	exige um algoritmo de \emph{ordenação} (merge sort).
+\end{itemize}
+
+O texto principal dos testes é \emph{Memórias Póstumas de Brás Cubas}, de
+Machado de Assis (arquivo \texttt{texts/bras\_cubas.txt}, 371.729 bytes em
+UTF-8). Também usamos \texttt{genesis1to3.txt} e \texttt{test.txt}, em inglês.
+
+\section{Organização do código}
+
+O programa é um único executável, \texttt{output}, com um modo para cada
+tarefa. A Tabela~\ref{tab:arquivos} resume os arquivos.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}ll@{}}
+\toprule
+Arquivo & Conteúdo \\
+\midrule
+\texttt{kmp.hpp}          & KMP com coringas e escape (tarefas 1 e 2) \\
+\texttt{bitset.hpp}       & Bitset que marca as posições escapadas do padrão \\
+\texttt{naive.hpp}        & Busca ingênua, referência para a comparação \\
+\texttt{aho\_corasick.hpp} & Aho-Corasick: trie, links de falha e de saída (tarefa 3) \\
+\texttt{hash\_table.hpp}   & Tabela hash própria (palavra $\to$ frequência) \\
+\texttt{sort.hpp}         & Merge sort próprio, genérico e estável \\
+\texttt{wordcloud.hpp}    & Tokenização, filtro, layout em espiral e SVG (tarefa 9) \\
+\texttt{main.cpp}         & Leitura dos argumentos e dos arquivos; modos do programa \\
+\bottomrule
+\end{tabular}
+\caption{Arquivos do projeto.}
+\label{tab:arquivos}
+\end{table}
+
+\section{KMP (tarefa 1)}
+
+\subsection{Ideia}
+
+Na busca ingênua, quando o padrão $W$ deixa de casar com o texto $S$, a
+tentativa recomeça uma posição à frente e caracteres já lidos são comparados
+de novo. O KMP~\cite{kmp} evita isso: ele nunca volta no texto. Ao encontrar uma
+divergência depois de casar $k$ caracteres, ele já sabe, olhando só para o
+padrão, quanto do trecho casado ainda pode ser o começo de uma ocorrência.
+
+Essa informação fica na \textbf{tabela de falhas} $T$: $T[k]$ é o tamanho do
+maior prefixo próprio de $W$ que também é sufixo de $W[0..k]$. A
+Tabela~\ref{tab:falhas} mostra o exemplo do padrão \texttt{ABABAC}.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+$k$    & 0 & 1 & 2 & 3 & 4 & 5 \\
+\midrule
+$W[k]$ & A & B & A & B & A & C \\
+$T[k]$ & 0 & 0 & 1 & 2 & 3 & 0 \\
+\bottomrule
+\end{tabular}
+\caption{Tabela de falhas do padrão \texttt{ABABAC}.}
+\label{tab:falhas}
+\end{table}
+
+No texto \texttt{ABABAB...}, a divergência acontece no \texttt{C} ($k=5$). Em
+vez de recomeçar, o padrão continua a partir de $k = T[4] = 3$: o
+\texttt{ABA} já casado é reaproveitado.
+
+\subsection{Complexidade}
+
+A tabela é montada uma única vez em $O(m)$, sendo $m$ o tamanho do padrão. Na
+busca, cada passo avança no texto ou recua na tabela, e o total de recuos não
+passa do total de avanços; a busca é $O(n)$ para um texto de tamanho $n$. No
+total, $O(n+m)$, contra $O(n \cdot m)$ no pior caso da busca ingênua.
+
+\subsection{Implementação}
+\label{sec:impl-kmp}
+
+O algoritmo está em \texttt{kmp\_search(S, W)} (\texttt{kmp.hpp}), que devolve
+as posições de todas as ocorrências, em ordem. O pseudocódigo de referência
+que seguimos está em \texttt{ref/kmp\_pseudocode.txt}:
+
+\begin{lstlisting}
+enquanto j < |S|:
+    se W[k] = S[j]:
+        j ← j + 1;  k ← k + 1
+        se k = |W|:  registra ocorrência em j - k;  k ← T[k]
+    senão:
+        k ← T[k]
+        se k < 0:  j ← j + 1;  k ← k + 1
+\end{lstlisting}
+
+Exemplo de uso, com o tempo medido pelo próprio programa (só a busca, sem a
+leitura do arquivo):
+
+\begin{lstlisting}
+$ ./output kmp "Cubas" -f bras_cubas.txt
+[RUNTIME: 552microsec | READ THROUGH 371729 CHARACTERS]
+Padrão "Cubas" encontrado 48 vezes.
+\end{lstlisting}
+
+As 48 ocorrências conferem com a busca ingênua e com o \texttt{grep}.
+
+\section{Coringas no padrão (tarefa 2)}
+
+O padrão aceita três símbolos especiais:
+
+\begin{itemize}
+	\item \texttt{.} casa com qualquer símbolo (exatamente um);
+	\item \texttt{*} casa com qualquer trecho;
+	\item \texttt{\textbackslash} torna literal o símbolo seguinte:
+	\texttt{\textbackslash.} procura um ponto de verdade. As posições
+	escapadas ficam marcadas num bitset (\texttt{bitset.hpp}).
+\end{itemize}
+
+A dificuldade é que a tabela de falhas supõe que cada posição do padrão casa
+com um único caractere. Um coringa casa com caracteres diferentes em
+tentativas diferentes, então o reaproveitamento feito pelo KMP deixa de ser
+garantido. Nossa implementação trata o coringa dentro da própria máquina do
+KMP, com casos especiais na montagem da tabela e na busca.
+
+Em textos curtos o coringa funciona: \texttt{c.sa} em
+``\texttt{casa cosa cxsa}'' acha as posições 0, 5 e 10, e \texttt{c*a} casa com
+``\texttt{ca}'', ``\texttt{cxa}'' e ``\texttt{cxyza}''. A
+Seção~\ref{sec:limitacoes} descreve os casos em que ainda falha.
+
+\section{Aho-Corasick (tarefa 3)}
+
+\subsection{Ideia}
+
+Para procurar $p$ palavras com o KMP, é preciso ler o texto $p$ vezes. O
+Aho-Corasick~\cite{aho} lê o texto uma única vez para todas as palavras. Ele é montado
+em três passos:
+
+\begin{enumerate}
+	\item \textbf{Trie}: todas as palavras são inseridas numa árvore de
+	prefixos. Prefixos comuns (``\texttt{casa}'' e ``\texttt{casamento}'') são
+	guardados uma vez só. A trie é indexada por byte, então funciona com
+	palavras acentuadas em UTF-8 sem tratamento especial.
+	\item \textbf{Links de falha}: a tabela de falhas do KMP generalizada para
+	a trie. O link de falha de um nó aponta para o nó do maior sufixo próprio
+	do seu caminho que também é prefixo de alguma palavra. São calculados por
+	busca em largura (BFS), porque o link de um nó depende dos links de nós
+	mais rasos.
+	\item \textbf{Links de saída}: apontam para o próximo nó, na cadeia de
+	falhas, onde termina alguma palavra. Com eles o algoritmo acha palavras
+	contidas em outras: no texto ``\texttt{ushers}'', ao chegar em
+	``\texttt{she}'' ele também reporta ``\texttt{he}''.
+\end{enumerate}
+
+Durante o BFS também completamos as transições que faltam: se o nó $u$ não
+tem filho pelo caractere $c$, a transição de $u$ por $c$ passa a ser a do seu
+nó de falha. A trie vira um autômato, e a busca faz exatamente uma transição
+por caractere do texto, sem nunca recuar.
+
+\subsection{Complexidade}
+
+A construção é $O(m \cdot |\Sigma|)$, com $m$ a soma dos tamanhos das
+palavras e $|\Sigma| = 256$ (um byte). A busca é $O(n + z)$, com $z$ o número
+de ocorrências, independentemente de quantas palavras são procuradas.
+
+\subsection{Uso}
+
+\begin{lstlisting}
+$ ./output aho -f bras_cubas.txt Cubas Virgília olhos
+"Cubas" encontrado 48 vezes.
+"Virgília" encontrado 200 vezes.
+"olhos" encontrado 138 vezes.
+\end{lstlisting}
+
+Testamos também o exemplo clássico do artigo original: as palavras
+\texttt{he}, \texttt{she}, \texttt{his} e \texttt{hers} no texto
+\texttt{ushers} produzem \texttt{she} (posição 1), \texttt{he} (2) e
+\texttt{hers} (2).
+
+\section{Comparação de desempenho (tarefa 3)}
+
+\subsection{Metodologia}
+
+O modo \texttt{bench} procura a mesma lista de palavras com os três
+algoritmos. A busca ingênua e o KMP fazem uma passada pelo texto para cada
+palavra; o Aho-Corasick faz uma passada para todas, e o tempo dele
+\emph{inclui} a construção do autômato. Cada medida é a média de 10
+execuções, e repetimos cada comando três vezes. Ao final o programa confere se
+os três algoritmos acharam exatamente as mesmas posições.
+
+\begin{lstlisting}
+$ ./output bench -f bras_cubas.txt Cubas Virgília olhos casa tempo vida -r 10
+\end{lstlisting}
+
+Ambiente: Windows 11, GCC 16.2 (MinGW-w64), \texttt{-O2}; texto de 371.729
+bytes.
+
+\subsection{Resultados}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Algoritmo & 6 palavras & 20 palavras \\
+\midrule
+Ingênua ($p$ passadas)       & 3,18 ms & 9,22 ms \\
+KMP ($p$ passadas)           & 3,24 ms & 9,38 ms \\
+Aho-Corasick (1 passada)     & 1,56 ms & 1,52 ms \\
+\midrule
+Aho-Corasick em relação à ingênua & $2{,}0\times$ & $6{,}1\times$ \\
+\bottomrule
+\end{tabular}
+\caption{Tempo médio para procurar todas as palavras em \emph{Brás Cubas}
+(média de 3 rodadas de 10 execuções).}
+\label{tab:bench}
+\end{table}
+
+As palavras de 20 foram: Cubas, Virgília, olhos, casa, tempo, vida, homem,
+amor, morte, dia, noite, pai, mãe, Marcela, Quincas, Borba, Sabina, Lobo,
+Neves e capítulo. O autômato correspondente tem 102 nós.
+
+\subsection{Análise}
+
+\begin{itemize}
+	\item O tempo da busca ingênua e do KMP cresce linearmente com o número de
+	palavras, porque cada palavra exige uma nova passada pelo texto. O do
+	Aho-Corasick praticamente não muda: ler o texto uma vez domina o custo, e
+	montar o autômato para 20 palavras leva cerca de 0,15 ms.
+	\item Em texto natural, a busca ingênua e o KMP empatam. Quase sempre a
+	primeira letra da tentativa já difere do texto, então a ingênua raramente
+	volta atrás e o pior caso $O(n \cdot m)$ não aparece. A vantagem do KMP
+	aparece em textos e padrões com muita repetição (como
+	\texttt{aaaa...ab}).
+	\item Quanto mais palavras, maior a vantagem do Aho-Corasick: $2\times$
+	com 6 palavras e $6\times$ com 20.
+\end{itemize}
+
+\section{Palavras que mais aparecem (tarefa 9)}
+
+\subsection{Pipeline}
+
+\begin{enumerate}
+	\item \textbf{Tokenizar}: o texto é lido em UTF-8. Letras de \texttt{A} a
+	\texttt{Z} e as letras acentuadas latinas formam palavras; qualquer outro
+	símbolo as separa. Tudo vai para minúsculas, inclusive as maiúsculas
+	acentuadas (\texttt{Í} vira \texttt{í}).
+	\item \textbf{Contar}: cada palavra é somada numa tabela hash própria.
+	\item \textbf{Filtrar}: saem as palavras com menos de 3 letras e as
+	\emph{stopwords} (artigos, preposições, pronomes etc.) em português e
+	inglês. A lista de stopwords é guardada na mesma tabela hash, para a
+	consulta ser $O(1)$.
+	\item \textbf{Ordenar}: merge sort próprio, por frequência decrescente e,
+	em caso de empate, em ordem alfabética, para o resultado ser sempre o
+	mesmo.
+	\item \textbf{Desenhar}: as palavras são posicionadas em espiral e
+	gravadas num arquivo SVG.
+\end{enumerate}
+
+O programa aceita vários arquivos de uma vez, como pede o enunciado (``um
+conjunto de textos''):
+
+\begin{lstlisting}
+$ ./output cloud -f bras_cubas.txt genesis1to3.txt -n 100 -o nuvem.svg
+\end{lstlisting}
+
+\subsection{Tabela hash}
+
+\begin{itemize}
+	\item \textbf{Endereçamento aberto com sondagem linear}: quando a posição
+	está ocupada por outra palavra, tenta a seguinte.
+	\item \textbf{Função FNV-1a}~\cite{fnv}, que combina os bytes da palavra com XOR e
+	multiplicação por um primo. Ela é construída sobre a função
+	\texttt{\_hash} de \texttt{utils.hpp}.
+	\item \textbf{Capacidade sempre potência de 2}: o índice é calculado com
+	\texttt{h \& (capacidade - 1)}, mais barato que o resto da divisão.
+	\item \textbf{Redimensionamento}: quando a ocupação passa de 70\%, a
+	tabela dobra de tamanho e as palavras são reinseridas. Assim as sequências
+	de sondagem continuam curtas e inserir ou consultar custa $O(1)$ em média.
+\end{itemize}
+
+\subsection{Merge sort}
+
+Escolhemos o merge sort~\cite{clrs} porque ele é $O(n \log n)$ até no pior caso e é
+\textbf{estável}: no passo de intercalação, só tiramos um elemento da metade
+direita quando ele vem estritamente antes do da esquerda. É um template que
+recebe a função de comparação, e por isso ordena qualquer tipo:
+
+\begin{lstlisting}[language=C++]
+merge_sort(kept, [](const HashEntry &a, const HashEntry &b) {
+    if (a.value != b.value) return a.value > b.value;
+    return a.key < b.key;
+});
+\end{lstlisting}
+
+\subsection{Layout}
+
+As palavras são desenhadas da mais para a menos frequente. O tamanho da fonte
+vai de 12 a 96~px, em escala logarítmica da frequência; sem o logaritmo, a
+palavra mais frequente seria enorme e as outras ilegíveis. Cada palavra
+percorre uma espiral de Arquimedes ($r = a\theta$) a partir do centro e fica
+na primeira posição em que sua caixa não se sobrepõe a nenhuma das já
+desenhadas. Se não couber, a palavra é pulada. A largura da caixa é estimada
+como $\text{caracteres} \times \text{fonte} \times 0{,}65$.
+
+\subsection{Resultado}
+
+Em \emph{Brás Cubas}, o programa leu 62.799 palavras, das quais 9.692
+distintas depois do filtro, e levou de 26 a 28~ms para contar, ordenar e
+desenhar. A Tabela~\ref{tab:top} mostra as dez mais frequentes e a
+Figura~\ref{fig:nuvem}, a nuvem com as 100 primeiras.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}rlr@{\hspace{3em}}rlr@{}}
+\toprule
+ & Palavra & Freq. & & Palavra & Freq. \\
+\midrule
+1 & capítulo & 200 & 6  & tempo & 113 \\
+2 & virgília & 199 & 7  & homem & 108 \\
+3 & olhos    & 139 & 8  & casa  & 107 \\
+4 & vida     & 120 & 9  & dia   & 94 \\
+5 & menos    & 113 & 10 & dona  & 90 \\
+\bottomrule
+\end{tabular}
+\caption{Palavras mais frequentes em \emph{Brás Cubas}, sem stopwords.}
+\label{tab:top}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figuras/nuvem.png}
+\caption{Nuvem das 100 palavras mais frequentes de \emph{Memórias Póstumas
+de Brás Cubas}.}
+\label{fig:nuvem}
+\end{figure}
+
+``Capítulo'' aparece em primeiro porque é o título de cada um dos capítulos
+do livro; para tirá-la, basta acrescentá-la às stopwords. Virgília, a
+personagem mais citada, vem logo depois.
+
+\section{Limitações conhecidas}
+\label{sec:limitacoes}
+
+% Atualizar esta seção se o KMP for corrigido antes da entrega.
+
+O modo \texttt{bench}, ao conferir os resultados dos três algoritmos, revelou
+problemas no KMP com coringas (\texttt{kmp.hpp}):
+
+\begin{itemize}
+	\item \textbf{Ocorrências perdidas após uma divergência.} O KMP acha 106
+	ocorrências de ``\texttt{pai}'' em \emph{Brás Cubas}, contra 108 da busca
+	ingênua e do Aho-Corasick. As duas que faltam estão em
+	``\texttt{papai}'': após a divergência, a implementação recua na tabela,
+	mas avança no texto sem comparar de novo o caractere atual. O pseudocódigo
+	da Seção~\ref{sec:impl-kmp} compara de novo, e é essa a correção.
+	\item \textbf{Coringas em textos longos.} A busca por \texttt{c.sa} em
+	\emph{Brás Cubas} termina com falha de segmentação: há acessos a
+	\texttt{W[k+1]} e a posições do texto sem checar os limites.
+	\item \textbf{Escape e \texttt{*}.} O padrão \texttt{c\textbackslash.sa}
+	no texto ``\texttt{c.sa casa}'' reporta também a posição 7, que não é
+	ocorrência, e \texttt{ab*cd} em ``\texttt{abxcd abcd abxxcd}'' só acha a
+	posição 3.
+\end{itemize}
+
+Uma alternativa mais simples para os coringas é dividir o padrão nos trechos
+sem coringa, buscar cada trecho com o KMP (que então volta a ser válido) e
+combinar as posições encontradas.
+
+Na nuvem, a largura das palavras é uma estimativa; com uma fonte muito
+diferente, palavras vizinhas podem se aproximar demais.
+
+\section{Como compilar e executar}
+
+\begin{lstlisting}
+$ make                  # ou mingw32-make no Windows
+$ ./output kmp   PADRAO (-f ARQUIVO | TEXTO)
+$ ./output naive PADRAO (-f ARQUIVO | TEXTO)
+$ ./output aho   -f ARQUIVO PALAVRA [PALAVRA...]
+$ ./output bench -f ARQUIVO PALAVRA [PALAVRA...] [-r REPETICOES]
+$ ./output cloud -f ARQUIVO [ARQUIVO...] [-n PALAVRAS] [-o SAIDA.svg]
+\end{lstlisting}
+
+Os arquivos são procurados primeiro na pasta \texttt{texts/}. No Windows os
+argumentos são convertidos para UTF-8, para que palavras acentuadas casem com
+os textos.
+
+\section{Conclusão}
+
+Implementamos as tarefas 1, 2, 3 e 9 com estruturas próprias de busca (KMP,
+Aho-Corasick e tabela hash) e de ordenação (merge sort). A comparação mostrou
+que, para várias palavras, o Aho-Corasick é a escolha certa: seu custo quase
+não depende do número de palavras, e com 20 palavras ele foi seis vezes mais
+rápido que buscar uma a uma. Mostrou também que, em texto natural, o KMP não
+ganha da busca ingênua, porque o pior caso dela raramente acontece. Por fim,
+conferir os três algoritmos entre si foi o que revelou os erros do KMP com
+coringas descritos na Seção~\ref{sec:limitacoes}.
+
+\begin{thebibliography}{9}
+
+\bibitem{kmp}
+D.~E. Knuth, J.~H. Morris e V.~R. Pratt.
+\newblock Fast pattern matching in strings.
+\newblock \emph{SIAM Journal on Computing}, 6(2):323--350, 1977.
+
+\bibitem{aho}
+A.~V. Aho e M.~J. Corasick.
+\newblock Efficient string matching: an aid to bibliographic search.
+\newblock \emph{Communications of the ACM}, 18(6):333--340, 1975.
+
+\bibitem{clrs}
+T.~H. Cormen, C.~E. Leiserson, R.~L. Rivest e C.~Stein.
+\newblock \emph{Algoritmos: teoria e prática}.
+\newblock 3.~ed. Rio de Janeiro: Elsevier, 2012.
+
+\bibitem{fnv}
+G.~Fowler, L.~C. Noll e P.~Vo.
+\newblock FNV hash.
+\newblock \url{http://www.isthe.com/chongo/tech/comp/fnv/}.
+
+\end{thebibliography}
+
+\end{document}
