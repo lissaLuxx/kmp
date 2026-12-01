@@ -17,6 +17,7 @@
 #include "kmp.hpp"
 #include "naive.hpp"
 #include "aho_corasick.hpp"
+#include "wordcloud.hpp"
 
 
 #define DIR "texts/"
@@ -33,6 +34,7 @@ void usage() {
 	     << "  ./output naive PADRAO (-f ARQUIVO | TEXTO)\n"
 	     << "  ./output aho   -f ARQUIVO PALAVRA [PALAVRA...]\n"
 	     << "  ./output bench -f ARQUIVO PALAVRA [PALAVRA...] [-r REPETICOES]\n"
+	     << "  ./output cloud -f ARQUIVO [ARQUIVO...] [-n PALAVRAS] [-o SAIDA.svg]\n"
 	     << "Arquivos são procurados primeiro em " << DIR << " e depois no caminho dado.\n";
 }
 
@@ -202,6 +204,52 @@ int run_bench(const vector<string> &words, const vector<string> &files, int runs
 }
 
 
+int run_cloud(const vector<string> &files, ull top, const string &out_path) {
+
+	if (files.empty()) { usage(); return 1; }
+
+	vector<string> texts(files.size());
+
+	for (ull i = 0; i < files.size(); i++) {
+
+		if (!read_file(files[i], texts[i])) {
+			cerr << "ERRO: Arquivo não encontrado: " << files[i] << "\n";
+			return 1;
+		}
+	}
+
+	const double width = 1200, height = 800;
+
+	auto start = Clock::now();
+
+	CloudStats stats;
+	vector<HashEntry> ranked = rank_words(texts, stats);
+	vector<PlacedWord> placed = layout_cloud(ranked, top, width, height);
+	bool ok = write_svg(placed, width, height, out_path);
+
+	auto end = Clock::now();
+
+	if (!ok) {
+		cerr << "ERRO: não foi possível escrever " << out_path << "\n";
+		return 1;
+	}
+
+	cout << "[RUNTIME: " << elapsed_ms(start, end) << " ms | " << stats.words_read << " palavras lidas | "
+	     << stats.distinct << " palavras distintas (sem stopwords)]\n";
+
+	cout << "Palavras que mais aparecem:\n";
+
+	for (ull i = 0; i < ranked.size() && i < 20; i++) {
+
+		cout << "  " << (i + 1) << ". " << ranked[i].key << " (" << ranked[i].value << ")\n";
+	}
+
+	cout << "Nuvem com " << placed.size() << " palavras salva em " << out_path << "\n";
+
+	return 0;
+}
+
+
 /*
 	Os textos estão em UTF-8. No Linux os argumentos já chegam assim, mas no
 	Windows chegam na página de código local ("Virgília" não casaria). Aqui
@@ -265,11 +313,15 @@ int main(int argc, char *argv[]) {
 
 	vector<string> args, files;
 	int runs = 10;
+	ull top = 100;
+	string out_path = "nuvem.svg";
 
 	for (int i = 2; i < argc; i++) {
 
 		if (av[i] == "-f" && i + 1 < argc) files.push_back(strip_quotes(av[++i]));
 		else if (av[i] == "-r" && i + 1 < argc) runs = atoi(av[++i].c_str());
+		else if (av[i] == "-n" && i + 1 < argc) top = atoi(av[++i].c_str());
+		else if (av[i] == "-o" && i + 1 < argc) out_path = strip_quotes(av[++i]);
 		else args.push_back(strip_quotes(av[i]));
 	}
 
@@ -278,6 +330,13 @@ int main(int argc, char *argv[]) {
 	if (mode == "kmp" || mode == "naive") return run_single(mode, args, files);
 	if (mode == "aho") return run_aho(args, files);
 	if (mode == "bench") return run_bench(args, files, runs);
+
+	if (mode == "cloud") {
+
+		// Na nuvem, argumentos soltos também são arquivos (um conjunto de textos).
+		for (const string &a : args) files.push_back(a);
+		return run_cloud(files, top, out_path);
+	}
 
 	usage();
 	return 1;
