@@ -1,15 +1,15 @@
 # Implementação do algoritmo de Knuth-Morris-Pratt e demais módulos
 
+## Cheatsheet:
 
-## intro
 
-## Notas
-
-> TODO
+> - `make` para criar arquivo executável;
 >
-> 1. implementar tudo direito
+> - `./kmp` para inputs simples;
 >
-> 2. verificar edge case do wildcard `.`.
+> - Adicione `[kmp|aho]` para escolher mecanismo de busca;
 >
-> 3. implementar aho cossak e coletor de dados.
-
+> - Adicione o seu padrão e `-f [nome_do_arquivo_em_texts]` para executar a busca em um arquivo;
+> 
+> - Você pode usar aspas duplas para conter espaços.
+>

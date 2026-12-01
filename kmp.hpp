@@ -7,15 +7,9 @@
 
 /*
 
-   To whoever reads this, I'm sorry.
 
-
-	  Sorry? You got some courage mister, this is unreadable at best.
-	Girl this is an actual eyesore
-	  It works I guess? You gotta learn how to code Abe, this is
-	absolutely unnaceptable.
-	  Correction: it didn't work, let's hope I caught all the edge cases.
-	~ An
+	Note to self: murder is still a crime.	
+  	   ~ An
    */
 
 using namespace std;
@@ -55,6 +49,7 @@ vector <ull> kmp_search(string S, string input) {
 		if (input[i] == '\\'){
 
 			literals.set_bit(j);
+			if (i + 1 < input.size()) { W.push_back(input[++i]); j++; }   
 
 			//cout << "literal at " << j << endl;
 		}
@@ -67,10 +62,14 @@ vector <ull> kmp_search(string S, string input) {
 
 	}
 
-//	cout << "[Parsed]" << W << endl;
+	if (W.empty()) return res;   
+
+	//	cout << "[Parsed]" << W << endl;
 
 	ull j_ = 0;
 	for (ull i = 1; i < W.size(); i++){
+
+		//		cout << W[i] << endl;
 
 		if (W[j_] != '*' && W[j_] != '.') {
 
@@ -78,6 +77,8 @@ vector <ull> kmp_search(string S, string input) {
 				j_++;
 				if (continuity) last_equal++;
 			}
+
+			else j_ = 0;
 		}
 
 		else if (W[j_] == '*' || W[j_] == '.') {
@@ -91,6 +92,8 @@ vector <ull> kmp_search(string S, string input) {
 				j_++;
 				if (continuity) last_equal++;
 			}
+
+			else j_ = 0;
 		}
 
 		else {
@@ -110,11 +113,11 @@ vector <ull> kmp_search(string S, string input) {
 	k = 0;
 
 	while (j < S.size()){
-		
 
-		//cout << W[k] << " vs " << S[j] << endl;
 
-		if (W[k] != '*' && W[k] != '.' && W[k] == S[j]) {
+		//cout << W[k] << " vs " << S[j] << endl;   
+
+		if ((literals.get_bit(k) || (W[k] != '*' && W[k] != '.')) && W[k] == S[j]) {   
 
 
 			if (k == W.size() - 1) {
@@ -127,24 +130,21 @@ vector <ull> kmp_search(string S, string input) {
 
 
 			else k++;
-		}
-		else if (W[k] == '*'){
 
-			if (j == S.size() - 1) {
+			j++;
+		}
+		else if (!literals.get_bit(k) && W[k] == '*'){   
+
+			if (j == S.size() - 1 && k == W.size() - 1) {
 
 				res.emplace_back(j - k - loop_k);
 
 				k = T[k];
+				j++;   
 
 			}
 
-			else if (literals.get_bit(k)) {
-
-				if (W[k] == S[j]) k++;
-
-			}
-
-			else if (W[k + 1] == S[j]){
+			else if (k + 1 < W.size() && W[k + 1] == S[j]){   
 
 				if (k + 1 == W.size() - 1) {
 
@@ -154,27 +154,24 @@ vector <ull> kmp_search(string S, string input) {
 					loop_k = 0;
 				}
 
+				j++;
 			}
 			else {
 
 				loop_k++;
+				j++;   
 
 			}
 
 		}
-		else if (W[k] == '.') {
+		else if (!literals.get_bit(k) && W[k] == '.') {   
 
-			if (j == S.size() - 1) {
+			if (j == S.size() - 1 && k == W.size() - 1) {
 
 				res.emplace_back(j - k - loop_k);
 
 				k = T[k];
-
-			}
-
-			else if (literals.get_bit(k)) {
-
-				if (W[k] == S[j]) k++;
+				j++;
 
 			}
 
@@ -184,30 +181,17 @@ vector <ull> kmp_search(string S, string input) {
 
 			//}
 
-			else k++;
-
-		}
-
-		else {
-
-			if (k > 0) {
-
-				if (W[k - 1] == '.' && !literals.get_bit(k - 1)) {
-
-					if (test_match(W, S, literals, j - k + last_equal, k)) k--; // zamn
-
-					//cout << "!!\n";
-
-				}
-
-				
-				else k = T[k];
-			}
+			else { 
+				k++; 
+				j++; 
+			}   
 
 
 		}
 
-		j++;
+		else if (k > 0) k = T[k - 1];
+
+		else j++;	
 
 
 
@@ -215,6 +199,3 @@ vector <ull> kmp_search(string S, string input) {
 
 	return res;
 }
-
-
-

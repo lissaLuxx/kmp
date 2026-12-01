@@ -41,6 +41,7 @@ int main(int argc, char *argv[]) {
 			while(getline(file, line)) {
 
 				S += line;
+				S += '\n';
 
 			}
 
@@ -64,7 +65,8 @@ int main(int argc, char *argv[]) {
 
 
 	auto start = chrono::high_resolution_clock::now();
-	if (strcmp(argv[1], "kmp") == 0) res = kmp_search(S, W);
+	if (argc > 1 && strcmp(argv[1], "kmp") == 0) res = kmp_search(S, W);
+	else if (argc == 1) res = kmp_search(S, W);
 	// else
 	auto end = chrono::high_resolution_clock::now();
 

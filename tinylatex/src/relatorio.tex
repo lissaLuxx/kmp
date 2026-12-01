@@ -1,0 +1,68 @@
+\documentclass{article}
+
+\title{KMP e Demais Módulos}
+
+\author {Welazkez, Elise \and Rodrigues, Gustavo }
+\date{}
+
+\usepackage{geometry}
+\geometry{margin = 1cm}
+
+\begin{document}
+
+
+\maketitle
+
+
+\section*{Introdução}
+
+	Os módulos desenvolvidos aqui foram: 1, 2; 
+
+	Este projeto conta com algumas pequenas ferramentas adicionais para o teste dos algoritmos desenvolvidos como input de textos em busca:
+
+\begin{itemize}
+
+	\item ./output [kmp|aho] [padrão] [-f] [local do arquivo|texto-fonte] 
+	\item É possível usar aspas duplas para buscar um padrão com espaços e tratar nomes incomuns de arquivos.
+
+\end{itemize}
+
+\section*{Estrutura de diretórios}
+
+\begin{itemize}
+
+	\item ref: referências para pesquisa e desenvolvimento do projeto;
+	\item texts: textos para teste, diversos;
+	\item tinylatex: ferramenta de desenvolvimento para documentos em LaTeX.
+
+\end{itemize}
+
+\section*{KMP e Wildcards}
+
+	O algoritmo KMP foi implementado de acordo com a sua maneira mais comum, modificada para aceitar wildcards de tamanho 1 (".") ou de tamanho n ("*"). Isto significa que este KMP 
+viola as regras usuais de um KMP, visto que a sua tabela de falha não é suficiente para tratar falhas. 
+
+
+	Este método foi escolhido em detrimento do método de aplicação mais comum (separar o KMP em dois ou mais, delimitando os múltiplos pelo wildcard) para que pudesse ser executados tanto 
+a versão greedy quanto a versão "lazy" do wildcard.
+
+	O KMP é criado a partir de uma regra transcrita do input de usuário, a tabela de falha ("T") é então construída ao passar por cada caractere no input tratado ("W"). A partir daí, cada elemento 
+no texto buscado é verificado sob as regras do KMP comum e mais estas:
+
+\begin{itemize}
+
+	\item Na tabela de falha, todos os elementos voltam para o último wildcard "*" em vez de 0, caso aplicável.
+	\item Caso o match seja "*", todas as verificações são verdadeiras até que o próximo elemento de W aparença, caso ele não apareça, não há padrão encontrado;
+	\item Caso o match seja ".", a verificação atual é verdadeira. A partir deste ponto, se alguma verificação for falsa, a busca na tabela de falha cai para o último elemento contínuo 
+desde seu início. Por exemplo, se o padrão "aa..b" falha em b, o programa retorna até o último elemento que se repete desde o início (o segundo "a"), e continua a verificação. Isto é menos ótimo 
+que a solução comum, mas é mais próximo de como a verificação da tabela de falhas funciona no KMP.
+
+\end{itemize}
+
+
+	Os wildcards são construidos também a partir do input inicial, onde é possível declarar os caracteres como literais usando uma barra de escape ou wildcards (o padrão). a informação 
+de qual caractere é literal ou não é armazenada em um bitset.
+
+	Neste programa, os padrões de busca tem um limite de 256 caracteres, os quais não podem ser multicaracteres.
+
+\end{document}
